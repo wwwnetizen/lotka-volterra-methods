@@ -1,0 +1,219 @@
+\documentclass[aps,pra,reprint,nofootinbib,floatfix]{revtex4-2}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage{amsmath,amssymb,bm,graphicx,booktabs}
+\usepackage[hidelinks,pdftitle={A Comparative Numerical Study of Euler, Taylor and Runge-Kutta Methods for Malthusian, Logistic and Lotka-Volterra Population Models},pdfauthor={Bolortsetseg Tserendorj}]{hyperref}
+\renewcommand{\thesection}{\arabic{section}}
+\renewcommand{\thesubsection}{\thesection.\arabic{subsection}}
+\makeatletter\renewcommand{\p@subsection}{}\makeatother
+\renewcommand{\thetable}{\arabic{table}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\e}{\mathrm{e}}
+\newcommand{\y}{\mathbf{y}}
+\newcommand{\f}{\mathbf{f}}
+\newcommand{\kk}{\mathbf{k}}
+\newcommand{\OO}{\mathcal{O}}
+\newcommand{\para}[1]{\medskip\noindent\textbf{#1}\quad}
+\makeatletter
+% one thin line above the references
+\def\bib@device#1#2{\hb@xt@\textwidth{\hfil\vrule height 0.4pt depth 0pt width 0.5\textwidth\hfil}}
+\makeatother
+\raggedbottom
+\begin{document}
+\title{A Comparative Numerical Study of Euler, Taylor and Runge--Kutta Methods for Malthusian, Logistic and Lotka--Volterra Population Models}
+\author{Bolortsetseg Tserendorj}
+\affiliation{Ulaanbaatar, Mongolia}
+\date{December 23, 2026}
+\begin{abstract}
+We compare three explicit one-step integrators---the forward Euler method, the second-order Taylor-series method and the classical fourth-order Runge--Kutta method (RK4)---on three population models of increasing complexity: Malthusian growth, logistic growth and the Lotka--Volterra predator--prey system. Global errors are measured against closed-form solutions for the first two models and against a high-accuracy DOP853 reference for the third. The observed convergence orders are 0.98--1.07, 1.99--2.01 and 3.99--4.01, in agreement with theory. For the Lotka--Volterra system we further monitor the first integral $V(x,y)=\delta x-\gamma\ln x+\beta y-\alpha\ln y$. Over nine oscillation periods with step size $h=0.05$, the forward Euler method produces an outward-spiralling orbit with $|\Delta V|\approx14$, whereas RK4 preserves $V$ to within $5\times10^{-7}$. The results illustrate that, for conservative oscillatory systems, the qualitative long-time behaviour of an integrator matters as much as its formal order.
+\end{abstract}
+\maketitle
+
+\section{Introduction}
+Population dynamics is among the oldest applications of ordinary differential equations (ODEs). Malthus \cite{malthus} proposed exponential growth; Verhulst \cite{verhulst} introduced a carrying capacity, yielding the logistic equation; and Lotka \cite{lotka} and Volterra \cite{volterra} independently formulated the predator--prey system that now bears their names. Modern treatments can be found in \cite{murray}.
+
+Most realistic population models admit no closed-form solution and must be integrated numerically. The choice of integrator affects not only the size of the error but also the qualitative behaviour of the computed solution. This is especially visible for systems possessing a conserved quantity, where non-conservative methods may destroy closed orbits \cite{hlw}.
+
+The aim of this note is pedagogical and comparative. We (i) implement the forward Euler, second-order Taylor and RK4 methods; (ii) verify their theoretical orders of convergence on three models; and (iii) quantify how well each method preserves the Lotka--Volterra first integral. All code is written in Python using NumPy, SciPy \cite{scipy} and Matplotlib.
+
+\section{Models}
+\subsection{Malthusian growth}
+For a population $N(t)$ with constant per-capita growth rate $r>0$,
+\begin{equation}
+\frac{\dd N}{\dd t}=rN,\qquad N(t)=N_0\,\e^{rt}.
+\end{equation}
+We use $r=0.5$, $N_0=10$ and $t\in[0,10]$.
+
+\subsection{Logistic growth}
+Introducing a carrying capacity $K$ gives
+\begin{equation}
+\begin{aligned}
+\frac{\dd N}{\dd t}&=rN\left(1-\frac NK\right),\\ N(t)&=\frac{K}{1+(K/N_0-1)\,\e^{-rt}}.
+\end{aligned}
+\end{equation}
+The equilibrium $N=0$ is unstable and $N=K$ is asymptotically stable. We use $r=0.5$, $K=100$, $N_0=10$ and $t\in[0,20]$.
+
+\subsection{Lotka--Volterra system}
+Let $x(t)$ and $y(t)$ denote prey and predator densities:
+\begin{equation}\label{lv}
+\frac{\dd x}{\dd t}=\alpha x-\beta xy,\qquad\frac{\dd y}{\dd t}=\delta xy-\gamma y,
+\end{equation}
+where $\alpha$ is the prey growth rate, $\beta$ the predation rate, $\delta$ the predator growth per prey consumed and $\gamma$ the predator death rate. We take $(\alpha,\beta,\gamma,\delta)=(1.0,0.1,1.5,0.075)$, $(x_0,y_0)=(10,5)$ and $t\in[0,50]$.
+
+System (\ref{lv}) has a saddle at the origin and a centre at
+\begin{equation}
+(x^*,y^*)=\left(\frac\gamma\delta,\frac\alpha\beta\right)=(20,10).
+\end{equation}
+Linearisation about the centre gives small-amplitude oscillations of period $2\pi/\sqrt{\alpha\gamma}\approx5.13$. Our orbit is far from the centre; its period, measured from the reference solution, is $T\approx5.48$.
+
+Dividing the two equations in (\ref{lv}), separating variables and integrating shows that
+\begin{equation}\label{V}
+V(x,y)=\delta x-\gamma\ln x+\beta y-\alpha\ln y
+\end{equation}
+is constant along every exact trajectory. Hence all orbits in the positive quadrant are closed curves. For our initial condition, $V_0=V(10,5)=-3.8133$. Since $V$ is available even where the solution is not, its drift $|V(t)-V_0|$ serves as an accuracy diagnostic.
+
+\section{Numerical methods}
+Each model is written as an autonomous system $\dot\y=\f(\y)$ on a uniform grid $t_n=nh$.
+
+\para{Forward Euler.}
+\begin{equation}
+\y_{n+1}=\y_n+h\,\f(\y_n),
+\end{equation}
+with local truncation error $\OO(h^2)$ and global error $\OO(h)$.
+
+\para{Second-order Taylor method.} Differentiating $\dot\y=\f(\y)$ once more gives $\ddot\y=J(\y)\,\f(\y)$, where $J=\partial\f/\partial\y$ is the Jacobian. Truncating the Taylor expansion after the quadratic term gives
+\begin{equation}
+\y_{n+1}=\y_n+h\,\f(\y_n)+\frac{h^2}2\,J(\y_n)\,\f(\y_n),
+\end{equation}
+with global error $\OO(h^2)$. For system (\ref{lv}),
+\begin{equation}
+J(x,y)=\begin{pmatrix}\alpha-\beta y&-\beta x\\ \delta y&\delta x-\gamma\end{pmatrix}.
+\end{equation}
+The need to derive $J$ by hand for each model is the main practical drawback of Taylor methods.
+
+\para{Classical Runge--Kutta (RK4).}
+\begin{equation}
+\begin{aligned}
+\kk_1&=\f(\y_n), & \kk_2&=\f\bigl(\y_n+\tfrac h2\kk_1\bigr),\\
+\kk_3&=\f\bigl(\y_n+\tfrac h2\kk_2\bigr), & \kk_4&=\f(\y_n+h\kk_3),\\
+\y_{n+1}&=\rlap{$\y_n+\tfrac h6\,(\kk_1+2\kk_2+2\kk_3+\kk_4),$}
+\end{aligned}
+\end{equation}
+with global error $\OO(h^4)$ and no derivatives of $\f$ required \cite{butcher,hnw}.
+
+\para{Error measurement.} We define the global error $E(h)=\lVert\y_N-\y(t_N)\rVert_2$ at the final time. If $E(h)\approx Ch^p$, the observed order is
+\begin{equation}
+p\approx\log_2\frac{E(h)}{E(h/2)}.
+\end{equation}
+We use $h\in\{0.2,0.1,0.05,0.025,0.0125\}$. For the Lotka--Volterra system the reference solution is computed with SciPy's DOP853 integrator \cite{hnw,scipy} at relative and absolute tolerances of $10^{-13}$.
+
+Table \ref{t1} summarises the three methods.
+\begin{table}[tb]
+\caption{\label{t1}Properties of the three integrators.}
+\begin{ruledtabular}
+\begin{tabular}{lccc}
+Method & Order $p$ & Work per step & Derivatives\\
+ & & & required\\ \colrule
+\rule{0pt}{2.6ex}Forward Euler & 1 & 1 $\f$-evaluation & none\\
+Taylor-2 & 2 & 1 $\f$-evaluation & $J(\y)$\\
+ & & and 1 Jacobian & \\
+RK4 & 4 & 4 $\f$-evaluations & none
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+\section{Results}
+\subsection{Malthusian and logistic models}
+\begin{figure*}[t]
+\includegraphics[width=0.92\textwidth]{figs/fig1_malthus_logistic.pdf}
+\caption{\label{f1}Exact solutions (black) and numerical approximations with $h=0.5$. Left: Malthusian model. Right: logistic model with $K=100$.}
+\end{figure*}
+Figure \ref{f1} shows the three methods with a deliberately coarse step $h=0.5$. For the Malthusian model, forward Euler under-predicts growth because each step uses the slope at the beginning of the interval; it reaches $N(10)\approx867$ instead of the exact 1484. For the logistic model all methods approach $K=100$, since the stable equilibrium damps errors; the Euler error is concentrated in the rapid-growth phase $3<t<8$.
+
+\subsection{Convergence}
+Table \ref{t2} reports the final-time error for two step sizes and the observed order from the finest refinement. Figure \ref{f2} shows the full convergence curves. In every case the observed order matches theory to within 0.07.
+\begin{table}[tb]
+\caption{\label{t2}Global error at the final time and observed order $p$ (computed between $h=0.025$ and $h=0.0125$).}
+\begin{ruledtabular}
+\begin{tabular}{llccc}
+Model & Method & $E(0.1)$ & $E(0.0125)$ & $p$\\
+(final time) & & & & \\ \colrule
+\rule{0pt}{2.6ex}Malthus & Euler & $1.69\times10^{2}$ & $2.29\times10^{1}$ & 0.98\\
+($t=10$) & Taylor-2 & $2.98$ & $4.81\times10^{-2}$ & 1.99\\
+ & RK4 & $3.71\times10^{-4}$ & $9.39\times10^{-8}$ & 3.99\\ \colrule
+\rule{0pt}{2.6ex}Logistic & Euler & $5.31\times10^{-3}$ & $6.85\times10^{-4}$ & 0.99\\
+($t=20$) & Taylor-2 & $8.14\times10^{-5}$ & $1.23\times10^{-6}$ & 2.01\\
+ & RK4 & $1.39\times10^{-8}$ & $3.27\times10^{-12}$ & 4.01\\ \colrule
+\rule{0pt}{2.6ex}Lotka--Volterra & Euler & $1.50\times10^{1}$ & $9.16\times10^{-1}$ & 1.07\\
+($t=10$) & Taylor-2 & $1.74\times10^{-1}$ & $2.77\times10^{-3}$ & 2.00\\
+ & RK4 & $1.36\times10^{-4}$ & $3.34\times10^{-8}$ & 4.00
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+\begin{figure*}[t]
+\includegraphics[width=\textwidth]{figs/fig2_convergence.pdf}
+\caption{\label{f2}Final-time error versus step size on logarithmic axes. Grey reference lines have slopes 1, 2 and 4.}
+\end{figure*}
+
+Three remarks are in order. First, the large absolute Malthusian errors reflect the size of the solution, $N(10)\approx1484$; the relative RK4 error at $h=0.0125$ is about $6\times10^{-11}$. Second, logistic errors are small for all methods because trajectories converge to an attracting equilibrium. Third, for the Lotka--Volterra system the Euler method enters its asymptotic regime only for $h\lesssim0.05$; at $h=0.2$ its error ($\approx92$) is comparable to the solution itself. We restrict the convergence study to $t\le10$ (about two periods) because over longer intervals the Euler orbit has already left the neighbourhood of the true solution (Section \ref{dyn}).
+
+\subsection{\label{dyn}Lotka--Volterra dynamics and the first integral}
+\begin{figure*}[t]
+\includegraphics[width=0.96\textwidth]{figs/fig3_lv_phase.pdf}
+\caption{\label{f3}Left: prey and predator densities, RK4 ($h=0.05$) against the reference. Right: phase portraits for all methods with $h=0.05$, $t\in[0,50]$. The star marks the centre $(\gamma/\delta,\alpha/\beta)$.}
+\end{figure*}
+The reference solution oscillates with prey maxima $x_{\max}\approx40.6$ and predator maxima $y_{\max}\approx23.3$, the predator peak lagging the prey peak by about 0.9 time units (Figure \ref{f3}, left). At $h=0.05$ the RK4 solution is indistinguishable from the reference at plotting resolution.
+
+In the phase plane (Figure \ref{f3}, right) the exact orbit is a closed curve around $(20,10)$. The Euler orbit gains energy each cycle and spirals outwards towards the coordinate axes, producing unphysically large population swings. Taylor-2 and RK4 both remain on the reference orbit at this scale.
+
+Table \ref{t3} and Figure \ref{f4} quantify the drift of the first integral (\ref{V}). Reducing the step by a factor of five reduces the RK4 drift by a factor of about 470, close to the $5^4=625$ predicted for a fourth-order method. None of the methods is symplectic or first-integral-preserving \cite{hlw}, so $V$ is not conserved exactly; however, the Euler drift is systematic and monotone, whereas the Taylor-2 and RK4 drifts oscillate with the orbit and grow only slowly.
+\begin{table}[tb]
+\caption{\label{t3}Maximum drift $\max_{t\in[0,50]}|V(t)-V_0|$ of the first integral.}
+\begin{ruledtabular}
+\begin{tabular}{lccl}
+Method & $h=0.05$ & $h=0.01$ & Behaviour\\ \colrule
+\rule{0pt}{2.6ex}Forward Euler & $1.4\times10^{1}$ & $5.1\times10^{-1}$ & monotone growth\\
+Taylor-2 & $3.0\times10^{-3}$ & $9.6\times10^{-5}$ & oscillatory,\\
+ & & & slow growth\\
+RK4 & $4.9\times10^{-7}$ & $1.0\times10^{-9}$ & oscillatory,\\
+ & & & slow growth
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+\begin{figure*}[t]
+\includegraphics[width=0.68\textwidth]{figs/fig4_invariant.pdf}
+\caption{\label{f4}Drift $|V(t)-V_0|$ on a logarithmic scale for $h=0.05$ (solid) and $h=0.01$ (dashed).}
+\end{figure*}
+
+\section{Discussion}
+\noindent\textbf{Cost versus accuracy.}\quad RK4 requires four function evaluations per step against one for Euler, yet it is far cheaper for any useful accuracy. Using the fitted constants from Table \ref{t2}, reaching $E\approx10^{-3}$ for the Lotka--Volterra system at $t=10$ requires $h\approx0.16$ (about 240 evaluations) with RK4, but $h\sim10^{-5}$ (about $10^6$ evaluations) with Euler.
+
+\para{Taylor methods.} The second-order Taylor method attains its theoretical order but requires model-specific derivatives. Runge--Kutta methods obtain higher order using only evaluations of $\f$, which explains their wide adoption.
+
+\para{Qualitative behaviour.} For conservative systems, short-time accuracy does not guarantee correct long-time behaviour. Monitoring a first integral provides a cheap and model-independent diagnostic of this failure.
+
+\para{Limitations and extensions.} All step sizes were fixed. Natural extensions include adaptive step-size control, symplectic or invariant-preserving integrators \cite{hlw}, models with prey self-limitation (whose orbits spiral into a stable focus), and fitting the model to field data.
+
+\section{Conclusion}
+On three population models of increasing complexity, the forward Euler, second-order Taylor and RK4 methods attain observed convergence orders of 1, 2 and 4, respectively. For the Lotka--Volterra system, RK4 with $h=0.05$ reproduces the oscillation (period $\approx5.48$, prey maximum $\approx40.6$, predator maximum $\approx23.3$) and preserves the first integral to within $5\times10^{-7}$ over nine periods, whereas forward Euler with the same step produces a qualitatively incorrect, outward-spiralling orbit. RK4 is therefore the recommended fixed-step method for models of this type.
+
+\section*{Acknowledgements}
+The author thanks Prof.\ Khenmedekh Lochin for suggesting the topic and for guidance.
+
+\section*{Code availability}
+The Python script reproducing all figures and tables is distributed together with this report.
+
+\clearpage
+\begin{thebibliography}{9}
+\bibitem{malthus} T. R. Malthus, \emph{An Essay on the Principle of Population} (J. Johnson, London, 1798).
+\bibitem{verhulst} P.-F. Verhulst, Notice sur la loi que la population suit dans son accroissement, Correspondance Mathématique et Physique \textbf{10}, 113--121 (1838).
+\bibitem{lotka} A. J. Lotka, \emph{Elements of Physical Biology} (Williams \& Wilkins, Baltimore, 1925).
+\bibitem{volterra} V. Volterra, Variazioni e fluttuazioni del numero d'individui in specie animali conviventi, Memorie della R. Accademia Nazionale dei Lincei \textbf{2}, 31--113 (1926).
+\bibitem{murray} J. D. Murray, \emph{Mathematical Biology I: An Introduction}, 3rd ed. (Springer, 2002).
+\bibitem{butcher} J. C. Butcher, \emph{Numerical Methods for Ordinary Differential Equations}, 3rd ed. (Wiley, 2016).
+\bibitem{hnw} E. Hairer, S. P. Nørsett, and G. Wanner, \emph{Solving Ordinary Differential Equations I: Nonstiff Problems}, 2nd ed. (Springer, 1993).
+\bibitem{hlw} E. Hairer, C. Lubich, and G. Wanner, \emph{Geometric Numerical Integration: Structure-Preserving Algorithms for Ordinary Differential Equations}, 2nd ed. (Springer, 2006).
+\bibitem{scipy} P. Virtanen \emph{et al.}, SciPy 1.0: Fundamental algorithms for scientific computing in Python, Nature Methods \textbf{17}, 261--272 (2020).
+\end{thebibliography}
+\end{document}
